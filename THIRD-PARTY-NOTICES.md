@@ -13,7 +13,7 @@ README is covered in its own section below.
 | Component | Version | Licence | How it ships |
 |-----------|---------|---------|--------------|
 | MinHook | `d94c64d32ea3` | BSD-2-Clause | Compiled into `XINPUT9_1_0.dll` |
-| cameraunlock-core | e26f5da275cb1050e7ce7a3d42c64a7a4410ad2a | MIT | Compiled into `XINPUT9_1_0.dll` |
+| cameraunlock-core | 40ff3d40db26b99ad093140d965857868f7ae413 | MIT | Compiled into `XINPUT9_1_0.dll` |
 | OpenTrack | n/a | ISC | Not bundled; UDP protocol interoperability only |
 
 ---
@@ -121,7 +121,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## cameraunlock-core
 
-- **Version:** `e26f5da275cb1050e7ce7a3d42c64a7a4410ad2a`
+- **Version:** `40ff3d40db26b99ad093140d965857868f7ae413`
 - **License:** MIT
 - **Upstream:** https://github.com/itsloopyo/cameraunlock-core
 - **Usage:** Supplies the shared tracking pipeline: OpenTrack receiver, pose
