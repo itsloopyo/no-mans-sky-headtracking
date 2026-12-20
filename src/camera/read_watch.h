@@ -15,10 +15,9 @@ void NoteTransformAddress(const float* transform);
 // whatever housekeeping runs there.
 void NoteInWorld();
 
-// Whether NoteInWorld has fired yet. The frame-phase watchdog times itself from
-// this rather than from process start: the engine commits no camera at the
-// frontend, and a cold start spends minutes there.
+// Whether the engine has asked for the camera yet.
 bool SawInWorld();
+
 
 // One-shot background probe: puts a CPU data breakpoint on the first four bytes
 // of that transform and logs which instructions touch it.

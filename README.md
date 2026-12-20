@@ -362,15 +362,17 @@ ReticleSweep=false
 - **No tracking response.** Confirm OpenTrack is started and its **Output** is
   **UDP over network** to `127.0.0.1:4242`, not a mouse or joystick output.
   Check `HeadTracking.log` for the tracker connection line. If your game build
-  is newer than any this mod knows about, the log says so and the mod stays
+  is one this mod has no profile for, the log says so and lists, on its
+  `Resolver:` lines, what the mod found in the game by itself and what each
+  thing it did not find costs. Where it cannot find the camera at all it stays
   dormant rather than hooking against stale offsets.
-- **Nothing moves in third person (Steam).** On the Steam build the head
-  rotation goes in where the first-person camera writes the frame, so it applies
-  while you are looking through your own eyes and stands aside everywhere else -
-  the third-person on-foot view, ships, exocraft and cutscenes run as the game
-  intends. The Xbox Game Pass build is compiled differently and every camera writes
-  through one shared routine, so there the view follows your head in third
-  person too.
+- **Nothing moves in third person (Steam).** On some older Steam builds the
+  mod knows only where the first-person camera writes the frame, so the view
+  follows your head while you are looking through your own eyes and not in the
+  third-person on-foot view. `HeadTracking.log` says so on those builds:
+  `no third-person site pinned for this build`. On the Xbox Game Pass build
+  every camera writes through one shared routine, so there the view follows
+  your head in third person too.
 - **Jittery or unstable tracking.** Raise `[Smoothing] LocalSmoothing` if your
   tracker runs on this PC, or `RemoteSmoothing` if it is a phone or other device
   on the network. Both run `0.0` (none) to `1.0` (heavy). A phone sending raw

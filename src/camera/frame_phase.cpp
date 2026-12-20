@@ -2,8 +2,10 @@
 #include "frame_phase.h"
 
 #include "camera_hook.h"
+#include "commit_watchdog.h"
 #include "read_watch.h"
 #include "core/debug_log.h"
+#include "core/game_state.h"
 
 #include <cstring>
 
@@ -63,10 +65,11 @@ const char* volatile g_hookError = "";
 // reached OnRenderPhaseBegin, the mod is hooked to something the renderer never
 // calls and must say so instead of sitting there looking installed.
 //
-// Timed from the game reaching world, NOT from vulkan-1.dll appearing. The
-// engine does not commit a camera at the frontend at all, and a cold start
-// spends far more than this on logos, the frontend and a save load, so timing
-// it from the loader made every launch log this as an ERROR.
+// Timed over the simulation state, NOT from vulkan-1.dll appearing and not from
+// the engine first asking for the camera. The engine does not commit a camera
+// at the frontend at all, a cold start spends far more than this on logos, the
+// frontend and a save load, and since the November 2026 update the frontend
+// asks for the camera every frame.
 constexpr int kWatchdogSeconds = 25;
 constexpr int kInWorldPollMs = 250;
 
@@ -76,15 +79,20 @@ constexpr int kVulkanPollMs = 50;
 constexpr int kVulkanPollAttempts = 2400;
 
 void Watchdog() {
-    while (!SawInWorld()) {
-        if (RenderPhaseBeginCount() != 0) return;
+    CommitWatchdog watch(kWatchdogSeconds * 1000);
+    for (;;) {
+        // Where the game's state cannot be read at all, the engine asking for the
+        // camera stands in for it, so a dead commit hook is still reported.
+        const char* const state = CurrentStateName();
+        const bool simulating =
+            std::strcmp(state, "cGcApplicationSimulationState") == 0 ||
+            (std::strcmp(state, "unresolved") == 0 && SawInWorld());
+        const CommitWatchdog::Verdict verdict =
+            watch.Tick(simulating, RenderPhaseBeginCount() != 0, kInWorldPollMs);
+        if (verdict == CommitWatchdog::Verdict::Committed) return;
+        if (verdict == CommitWatchdog::Verdict::Stalled) break;
         Sleep(kInWorldPollMs);
     }
-    for (int elapsed = 0; elapsed < kWatchdogSeconds * 1000; elapsed += kInWorldPollMs) {
-        if (RenderPhaseBeginCount() != 0) return;
-        Sleep(kInWorldPollMs);
-    }
-    if (RenderPhaseBeginCount() != 0) return;
     HT_LOG("ERROR: %d seconds in world and not one frame has reached the head "
            "tracking injection point. The commit-site breakpoint is not being "
            "hit, so head tracking will not appear.",

@@ -98,7 +98,7 @@ enable_testing()
 # write the same .exe, so a Release package followed by `ctest -C Debug` runs
 # Release binaries under a Debug label.
 foreach(nmsht_test state_gate_test udp_recovery_test camera_math_test
-                   aim_projection_test)
+                   aim_projection_test commit_watchdog_test)
     add_executable(${nmsht_test} tests/${nmsht_test}.cpp)
     set_target_properties(${nmsht_test} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/$<CONFIG>")

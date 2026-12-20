@@ -69,6 +69,25 @@ std::vector<Insn> FunctionCode(const pe::Image& img, std::uint32_t root) {
     return out;
 }
 
+bool IsRet(const Insn& in);
+
+// A function's own instructions, `max` at most: every part of it where it has
+// unwind data, and up to its first `ret` where it has none (a leaf). Never the
+// function the linker put after it, where the same shapes mean something else.
+std::vector<Insn> Body(const pe::Image& img, std::uint32_t fn, int max) {
+    std::vector<Insn> out;
+    if (img.RootOf(fn) == fn) {
+        out = FunctionCode(img, fn);
+        if (static_cast<int>(out.size()) > max) out.resize(static_cast<std::size_t>(max));
+        return out;
+    }
+    for (const Insn& in : Decode(img, fn, max)) {
+        out.push_back(in);
+        if (IsRet(in)) break;
+    }
+    return out;
+}
+
 bool IsCallRel(const Insn& in) { return in.map == 0 && in.opcode == 0xE8 && in.relative; }
 bool IsRet(const Insn& in) { return in.map == 0 && in.opcode == 0xC3; }
 // call qword [base + disp]
@@ -163,7 +182,7 @@ struct LiveCameras {
 };
 
 bool LiveAccessorShape(const pe::Image& img, std::uint32_t fn, LiveCameras& out) {
-    const std::vector<Insn> in = Decode(img, fn, 5);
+    const std::vector<Insn> in = Body(img, fn, 5);
     if (in.size() < 5) return false;
     if (!IsCmpByteMem(in[0], kRcx) || in[0].imm != 0) return false;
     std::optional<std::uint32_t> first, second;
@@ -200,7 +219,7 @@ bool ResolveCameraManager(const pe::Image& img, BuildProfile& p, std::vector<std
 
     int copySlot = -1, weaponSlot = -1;
     for (int s = kLiveSlot + 1; s < static_cast<int>(slots.size()) && s < kLastAccessorSlot; ++s) {
-        const std::vector<Insn> in = Decode(img, slots[s], 32);
+        const std::vector<Insn> in = Body(img, slots[s], 32);
         if (copySlot < 0) {
             for (const Insn& x : in) {
                 if (IsRet(x)) break;
@@ -385,7 +404,8 @@ std::vector<CommitSite> CommitsOf(const pe::Image& img, const std::vector<Commit
 // Measured on the September 2026 Game Pass images, where exactly one gate in
 // the binary does that and it is the address their profiles pin. Not measured
 // on a later Game Pass build.
-bool ResolveCommits(const pe::Image& img, BuildProfile& p, std::vector<std::string>& notes) {
+bool ResolveCommits(const pe::Image& img, BuildProfile& p, std::vector<std::string>& notes, bool& sharedWriter) {
+    sharedWriter = false;
     const std::vector<CommitSite> all = CommitSites(img);
     std::string why;
     const std::vector<CommitSite> first = CommitsOf(img, all, "cGcCameraBehaviourFirstPerson", why);
@@ -409,6 +429,14 @@ bool ResolveCommits(const pe::Image& img, BuildProfile& p, std::vector<std::stri
                                 all.size(), shared.size()));
             return false;
         }
+        // Nothing but the camera register ties this writer to the camera, so a
+        // register the commit hook cannot read is not good enough here.
+        if (CameraRegOf(shared[0].cameraReg) == BuildProfile::CommitCameraReg::None) {
+            notes.push_back(Fmt("the one shared writer at RVA 0x%08X holds its camera in register %d, which the "
+                                "commit hook does not read", shared[0].rva, shared[0].cameraReg));
+            return false;
+        }
+        sharedWriter = true;
         p.cameraCommitRva = shared[0].rva;
         p.commitCameraReg = CameraRegOf(shared[0].cameraReg);
         notes.push_back(Fmt("camera commit at RVA 0x%08X, the one shared writer every behaviour calls (camera in "
@@ -431,7 +459,11 @@ bool ResolveCommits(const pe::Image& img, BuildProfile& p, std::vector<std::stri
                             "cGcCameraBehaviourSpacewalkThirdPerson"}) {
         std::string missing;
         const std::vector<CommitSite> third = CommitsOf(img, all, cls, missing);
-        if (third.size() != 1 || third[0].function == first[0].function) continue;
+        if (third.size() == 1 && third[0].function == first[0].function) {
+            notes.push_back(Fmt("%s commits through the first-person site, so one site serves both", cls));
+            return true;
+        }
+        if (third.size() != 1) continue;
         if (third[0].cameraReg != first[0].cameraReg) {
             notes.push_back(Fmt("%s commits its camera through register %d where first person uses %d, so the "
                                 "third-person cameras are left alone", cls, third[0].cameraReg,
@@ -451,14 +483,18 @@ bool ResolveCommits(const pe::Image& img, BuildProfile& p, std::vector<std::stri
 // the section condition class that asks it, in whichever slot holds the test.
 // ---------------------------------------------------------------------------
 
-// One answer from each distinct function of `cls` that `read` recognises.
+// The distinct answers `read` gives over the functions of `cls`.
 template <class T, class Read>
 std::vector<T> InEachSlot(const pe::Image& img, const char* cls, std::string& why, Read read) {
     std::vector<T> out;
     std::set<std::uint32_t> functions;
     if (!SlotFunctions(img, cls, functions, why)) return out;
     for (const std::uint32_t fn : functions) {
-        if (const std::optional<T> v = read(fn)) out.push_back(*v);
+        const std::optional<T> v = read(fn);
+        if (!v) continue;
+        bool seen = false;
+        for (const T& have : out) seen = seen || have == *v;
+        if (!seen) out.push_back(*v);
     }
     return out;
 }
@@ -470,7 +506,7 @@ void ResolveMenuPage(const pe::Image& img, BuildProfile& p, std::vector<std::str
     const std::uint32_t globals = p.gameGlobalsPtrRva;
     const std::vector<std::uint32_t> pages = InEachSlot<std::uint32_t>(
         img, "cGcGenericSectionConditionInventoryOpen", why, [&](std::uint32_t fn) -> std::optional<std::uint32_t> {
-            const std::vector<Insn> in = Decode(img, fn, 24);
+            const std::vector<Insn> in = Body(img, fn, 24);
             for (std::size_t i = 0; i + 2 < in.size(); ++i) {
                 std::uint32_t g = 0, base = 0;
                 if (!IsRipLoad(in[i], kRcx, g) || g != globals || !IsAddImm(in[i + 1], kRcx, base)) continue;
@@ -500,6 +536,9 @@ void ResolveMenuPage(const pe::Image& img, BuildProfile& p, std::vector<std::str
 struct PlayerSlots {
     std::uint32_t begin, end, connected;
     std::int64_t atLeast;
+    bool operator==(const PlayerSlots& o) const {
+        return begin == o.begin && end == o.end && connected == o.connected && atLeast == o.atLeast;
+    }
 };
 constexpr std::uint32_t kMaxPlayerSlotBytes = 0x800;
 // game_state.cpp counts a slot whose byte is above 1.
@@ -512,7 +551,7 @@ void ResolvePlayers(const pe::Image& img, BuildProfile& p, std::vector<std::stri
         img, "cGcGenericSectionConditionInMultiplayer", why, [&](std::uint32_t fn) -> std::optional<PlayerSlots> {
             bool loaded = false;
             std::optional<std::uint32_t> begin, end;
-            for (const Insn& in : Decode(img, fn, 48)) {
+            for (const Insn& in : Body(img, fn, 48)) {
                 std::uint32_t g = 0;
                 if (IsRipLoad(in, kRax, g) && g == globals) loaded = true;
                 if (in.map == 0 && in.opcode == 0x8D && in.rex_w && in.IsMem(kRax) && in.disp > 0) {
@@ -557,6 +596,7 @@ void ResolvePlayers(const pe::Image& img, BuildProfile& p, std::vector<std::stri
 // ship's a guess.
 struct ShipAsk {
     std::uint32_t player, getter;
+    bool operator==(const ShipAsk& o) const { return player == o.player && getter == o.getter; }
 };
 
 void ResolveShip(const pe::Image& img, BuildProfile& p, std::vector<std::string>& notes) {
@@ -564,7 +604,7 @@ void ResolveShip(const pe::Image& img, BuildProfile& p, std::vector<std::string>
     const std::uint32_t globals = p.gameGlobalsPtrRva;
     const std::vector<ShipAsk> found = InEachSlot<ShipAsk>(
         img, "cGcGenericSectionConditionShipEngineStatus", why, [&](std::uint32_t fn) -> std::optional<ShipAsk> {
-            const std::vector<Insn> in = Decode(img, fn, 96);
+            const std::vector<Insn> in = Body(img, fn, 96);
             std::vector<ShipAsk> asks;
             for (std::size_t i = 0; i + 2 < in.size(); ++i) {
                 std::uint32_t g = 0, player = 0;
@@ -847,13 +887,34 @@ bool ResolveProfile(const pe::Image& img, BuildProfile& out, std::vector<std::st
     // rows are, and where to write them.
     if (!ResolveCameraManager(img, out, notes)) return false;
     if (!ResolveFovHelper(img, out, notes)) return false;
-    if (!ResolveCommits(img, out, notes)) return false;
+    bool sharedWriter = false;
+    if (!ResolveCommits(img, out, notes, sharedWriter)) return false;
 
-    ResolveMenuPage(img, out, notes);
-    ResolvePlayers(img, out, notes);
-    ResolveShip(img, out, notes);
-    ResolveCrosshair(img, out, notes);
-    ResolveCullView(img, out, notes);
+    // Each of these costs only its own feature, a read past the image included.
+    using Step = void (*)(const pe::Image&, BuildProfile&, std::vector<std::string>&);
+    const auto optional = [&](const char* what, Step step) {
+        try {
+            step(img, out, notes);
+        } catch (const std::exception& e) {
+            notes.push_back(Fmt("%s could not be looked for (%s), so what it serves is off", what, e.what()));
+        }
+    };
+    optional("the menu page", &ResolveMenuPage);
+    optional("the player slots", &ResolvePlayers);
+    optional("the ship getter", &ResolveShip);
+
+    // The shared-writer image (Game Pass, September 2026) has only ever run with
+    // the head in both of the camera's row blocks. Keeping the camera's own rows
+    // clean there is not measured, so it keeps the behaviour it had: the view
+    // follows the head and the aim follows the view.
+    if (sharedWriter) {
+        notes.push_back("on a shared-writer image aim is not decoupled and the crosshair is not moved: the aim "
+                        "follows the view");
+        out.appStateSlotRva = out.gameGlobalsPtrRva - 0x28u;
+        return true;
+    }
+    optional("the crosshair", &ResolveCrosshair);
+    optional("the cull camera", &ResolveCullView);
 
     // The application-state slot sits a fixed 0x28 below the globals pointer on
     // every build this mod pins. It is the one value here taken from a

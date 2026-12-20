@@ -2,7 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Head tracking works on the Steam builds from the November 2026 update on, the 16 December 2026 build included. The mod did nothing on them: it has no profile for those builds, and what it uses to find the camera on a build it has no profile for no longer matched.
+- `HeadTracking.log` no longer reports that head tracking will not appear when you wait on the front screen or the save list for 25 seconds.
+
 ### Changed
+
+- On a Steam build the mod has no profile for, it now also finds the third-person camera, the crosshair, the other players in the session and whether you are in a ship. On the 16 December 2026 build the view follows your head in third person on foot, your aim stays where the mouse or controller points it, and the crosshair moves to where the shot lands. Before, such a build had head tracking in first person only, with the aim following the view. The log's `Resolver:` lines say what was found.
 
 - Insert / Ctrl+Shift+U now cycles four aim modes instead of toggling two: sights locked, free look with a marker, true free look, stock sights. Free look with a marker is saved as `[Position] FreeLookMarker` and stock sights as `[Position] StockSights`, beside `TrueFreeLook`. In this game the game's own crosshair is the marker, so the mod draws none and free look with a marker looks the same as true free look. In stock sights your head stops turning and leaning the view while the sights are up, so the sights sit in the centre as they do without head tracking. Tilting your head still tilts the view, and the view eases back to where you are looking when you lower the weapon. A config that has `TrueFreeLook=true` stays in true free look.
 - Leaning in and back is no longer scaled down by the game's zoom, so a zoom does not shorten how far you can lean in. Turning your head and leaning sideways or up and down are still scaled to the zoom.

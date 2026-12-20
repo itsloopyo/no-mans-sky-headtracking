@@ -24,7 +24,15 @@ LONG CALLBACK OnCullTest(EXCEPTION_POINTERS* info) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     CONTEXT* ctx = info->ContextRecord;
-    if (ctx->Rip != g_testAddr || (ctx->Dr6 & Dr6BitFor(kSlot)) == 0) {
+    // DR6 can be cleared while the exception is pending, so the hit is told by
+    // the armed execute slot and the faulting instruction, as the commit hook
+    // tells its own: declining it would leave a single step nobody handles.
+    static_assert(kSlot == 3, "the register read below is Dr3");
+    const std::uint64_t field = (0xFull << (16 + 4 * kSlot)) | (1ull << (2 * kSlot));
+    const std::uint64_t armed = 1ull << (2 * kSlot);
+    if (ctx->Rip != g_testAddr || ctx->Dr3 != g_testAddr ||
+        reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress) != g_testAddr ||
+        (ctx->Dr7 & field) != armed) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     ctx->Dr6 &= ~Dr6BitFor(kSlot);
@@ -46,8 +54,8 @@ void ArmThread() {
     for (;;) {
         const int n = SetBreakpointOnAllThreads(kSlot, g_testAddr, BreakKind::Execute, true);
         if (!announced) {
-            HT_LOG("Culling: hook armed at RVA 0x%08llX on %d threads, so the scene is "
-                   "culled with the head-tracked camera it is drawn from.",
+            HT_LOG("Culling: hook armed at RVA 0x%08llX on %d threads. Where it is hit the "
+                   "scene is culled with the head-tracked camera it is drawn from.",
                    (unsigned long long)(g_testAddr - reinterpret_cast<uintptr_t>(
                                             GetModuleHandleW(nullptr))),
                    n);

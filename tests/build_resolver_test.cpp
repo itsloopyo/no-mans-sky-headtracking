@@ -79,6 +79,14 @@ void GateTests() {
     Check(Match(Commit(0x12345, 1), g) && g.cameraReg == 1,
           "any gate displacement matches, with the camera in rcx");
 
+    // cmp byte [r9 + 0x603], 0: one REX.B byte ahead of the same gate.
+    Bytes high = Commit(0x603, 6);
+    high[1] = 0xB9;
+    high.insert(high.begin(), 0x41);
+    Check(Match(high, g), "a gate whose global is in r8 to r15 is found");
+    Check(g.cameraReg == 6 && g.after == 0x1000 + high.size() - 1,
+          "and its commit is still the instruction the jump lands on");
+
     Check(!Match(Commit(0x603, 6, {0, 1, 2, 3}), g), "four row stores are not a commit");
     Check(!Match(Commit(0x603, 6, {1, 2, 3, 4, 5}), g), "rows that do not start at +0x00 are not a commit");
     Check(!Match(Commit(0x603, 6, {0, 1, 2, 4, 3}), g), "rows out of order are not a commit");
@@ -123,7 +131,6 @@ void InstalledExe(const std::string& path) {
     Check(p.cameraFovFromTransform - p.renderRowsFromTransform == 0xA0u,
           "with the FOV field 0xA0 past the render rows");
     Check(p.decoupleByRowBlock == 1, "decoupled through the camera's row blocks");
-    Check(p.cameraCommitThirdPersonRva != p.cameraCommitRva, "with two commits at two addresses, or one");
 }
 }  // namespace
 
