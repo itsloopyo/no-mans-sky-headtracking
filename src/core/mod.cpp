@@ -6,6 +6,10 @@
 
 namespace NMSHT {
 
+#ifdef NMSHT_DEV_INPUT
+void StartIsolatedInputIfAsked(const std::wstring& modDir);
+#endif
+
 Mod& Mod::Instance() {
     static Mod s_instance;
     return s_instance;
@@ -89,6 +93,9 @@ bool Mod::Initialize(HMODULE hModule) {
         HT_LOG("UDP receiver started on port %u.", m_config.udpPort);
     }
 
+#ifdef NMSHT_DEV_INPUT
+    StartIsolatedInputIfAsked(gameDir);
+#endif
     m_hotkeys.Start(m_config);
 
     // Before Install, not after. The commit hook can fire the instant it is

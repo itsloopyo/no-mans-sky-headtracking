@@ -50,6 +50,12 @@ add_library(NoMansSkyHeadTracking SHARED
     src/xinput.def
 )
 
+option(NMSHT_DEV_INPUT "Build isolated input into the mod (developer aid, not for release)" OFF)
+if(NMSHT_DEV_INPUT)
+    target_sources(NoMansSkyHeadTracking PRIVATE src/dev/isolated_input.cpp)
+    target_compile_definitions(NoMansSkyHeadTracking PRIVATE NMSHT_DEV_INPUT)
+endif()
+
 target_precompile_headers(NoMansSkyHeadTracking PRIVATE src/pch.h)
 
 # Ship as XINPUT9_1_0.dll - NMS.exe statically imports XInputGetState/
