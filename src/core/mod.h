@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 
+#include <cameraunlock/ads/aim_mode.h>
 #include <cameraunlock/protocol/udp_receiver.h>
 #include <cameraunlock/time/frame_clock.h>
 #include <cameraunlock/tracking/head_tracking_session.h>
@@ -28,9 +29,10 @@ public:
     // position only -> back. Saves the new mode as the startup mode.
     void CycleTrackingMode();
 
-    // Sights locked <-> true free look. Saves the new mode.
-    void ToggleTrueFreeLook();
-    bool IsTrueFreeLook() const { return m_trueFreeLook.load(std::memory_order_acquire); }
+    // Sights locked -> free look with a marker -> true free look -> stock
+    // sights -> back. Saves the new mode.
+    void CycleAimMode();
+    cameraunlock::ads::AimMode AimMode() const { return m_aimMode.load(std::memory_order_acquire); }
 
     const Config& GetConfig() const { return m_config; }
 
@@ -66,7 +68,7 @@ private:
 
     std::atomic<bool> m_enabled{false};
     std::atomic<bool> m_receiving{false};
-    std::atomic<bool> m_trueFreeLook{false};
+    std::atomic<cameraunlock::ads::AimMode> m_aimMode{cameraunlock::ads::AimMode::SightsLocked};
 
     Config m_config;
     std::optional<cameraunlock::config::ConfigOwner<Config>> m_configOwner;

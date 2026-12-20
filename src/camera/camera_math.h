@@ -161,24 +161,45 @@ constexpr float kUnzoomedCameraField = 75.0f;
 // projection from tan(scale * field / 4) as the vertical half-angle, so both
 // tangents are vertical and the ratio is exactly 1 whenever the field is at
 // kUnzoomedCameraField.
+// PROVISIONAL until measured in game.
+constexpr float kAimZoomFactor = 0.98f;
+
 inline float ZoomFactor(float field, float scale) {
     return cameraunlock::camera::FovZoomFactor(std::tan(0.25f * scale * field * kDegToRad),
                                                std::tan(0.25f * scale * kUnzoomedCameraField * kDegToRad));
 }
+
+// Whether the game's aim zoom is in, from the zoom factor of this commit. Polled,
+// never latched: the factor is read off the live camera every commit.
+inline bool AimZoomIsIn(float zoomFactor) { return zoomFactor < kAimZoomFactor; }
 
 struct AppliedPose {
     float yaw, pitch, roll;
     float x, y, z;
 };
 
-// Yaw, pitch and the lean scale with the zoom; roll rotates the picture by the
-// same angle at every field of view, so it does not.
+// Yaw, pitch and the lateral lean scale with the zoom. Roll rotates the picture
+// by the same angle at every field of view, so it does not. Nor does z: the
+// lean is resolved against the clean basis, whose row 2 is the view axis, so z
+// is the lean along the view, which moves nothing across the frame and is the
+// travel a player leaning in is after.
 inline void ScalePoseForZoom(float factor, AppliedPose& pose) {
     pose.yaw = cameraunlock::camera::ScaleAngleForZoom(pose.yaw, factor);
     pose.pitch = cameraunlock::camera::ScaleAngleForZoom(pose.pitch, factor);
     pose.x *= factor;
     pose.y *= factor;
-    pose.z *= factor;
+}
+
+// Stock sights: `share` is the part of the head's yaw, pitch and lean that
+// reaches the view, 1 at the hip and 0 with the aim zoom in. Roll is never
+// scaled. Applied before the zoom compensation and before anything else reads
+// the pose, so the weapon, the reticle and the log all work from what is left.
+inline void ScalePoseForStockSights(float share, AppliedPose& pose) {
+    pose.yaw *= share;
+    pose.pitch *= share;
+    pose.x *= share;
+    pose.y *= share;
+    pose.z *= share;
 }
 
 // The camera the multitool is placed from, into `rows`. Always the clean basis,

@@ -8,6 +8,10 @@
 
 #include "camera/camera_math.h"
 
+#include <cameraunlock/ads/ads_fade.h>
+#include <cameraunlock/ads/aim_mode.h>
+#include <cameraunlock/data/position_settings.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,7 +27,12 @@ using NMSHT::AppliedPose;
 using NMSHT::WeaponCameraRows;
 using NMSHT::kDegToRad;
 using NMSHT::kUnzoomedCameraField;
+using NMSHT::ScalePoseForStockSights;
 using NMSHT::ScalePoseForZoom;
+using cameraunlock::ads::AdsFade;
+using cameraunlock::ads::AimMode;
+using cameraunlock::ads::IsFreeLook;
+using cameraunlock::ads::StockSightsEngaged;
 using NMSHT::ZoomFactor;
 using NMSHT::WriteBasisAndPosition;
 
@@ -458,8 +467,9 @@ void TheWeaponEyeSlidesBetweenTheModes() {
 }
 
 // 1.0000 at the un-zoomed field whatever FOV the player picked; under a zoom
-// yaw, pitch and the lean scale and roll does not.
-void ZoomScalesYawPitchAndLeanButNotRoll() {
+// yaw, pitch and the lateral lean scale, and roll and the lean along the view
+// do not.
+void ZoomScalesYawPitchAndTheLateralLeanOnly() {
     for (float scale : {0.8f, 1.0f, 1.2667f, 1.3333f, 1.6f})
         CheckNear(ZoomFactor(kUnzoomedCameraField, scale), 1.0f, 1e-6f, "the factor is 1 when nothing is zoomed");
 
@@ -476,13 +486,111 @@ void ZoomScalesYawPitchAndLeanButNotRoll() {
               "pitch scales by the factor");
     CheckNear(pose.x, 0.2f * factor, 1e-6f, "x scales linearly");
     CheckNear(pose.y, -0.1f * factor, 1e-6f, "y scales linearly");
-    CheckNear(pose.z, -0.3f * factor, 1e-6f, "z scales linearly");
+    Check(pose.z == -0.3f, "the lean along the view is never scaled");
     Check(pose.roll == 15.0f, "roll is never touched");
 
     AppliedPose unzoomed{12.0f, -8.0f, 15.0f, 0.2f, -0.1f, -0.3f};
     ScalePoseForZoom(1.0f, unzoomed);
     CheckNear(unzoomed.yaw, 12.0f, 1e-4f, "a factor of 1 leaves yaw alone");
     CheckNear(unzoomed.pitch, -8.0f, 1e-4f, "a factor of 1 leaves pitch alone");
+}
+
+// Leaning in is never cut short by a zoom: a forward lean of the whole
+// PositionLimitZ moves the eye that far along the view at any zoom factor.
+void AForwardLeanIsAppliedInFullAtAnyZoom() {
+    const float limitZ = cameraunlock::PositionSettings{}.limit_z;
+    float clean[kTransformFloats], applied[kTransformFloats];
+    MakeCamera(clean);
+    for (float factor : {1.0f, ZoomFactor(40.0f, 1.0f), ZoomFactor(10.0f, 1.3333f)}) {
+        AppliedPose pose{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -limitZ};
+        ScalePoseForZoom(factor, pose);
+        ComposeTrackedRows(clean, pose.yaw, pose.pitch, pose.roll, true, pose.x, pose.y, pose.z, applied);
+        float travel = 0.0f;
+        for (int i = 0; i < 3; ++i) travel += (applied[12 + i] - clean[12 + i]) * -clean[8 + i];
+        CheckNear(travel, limitZ, kTol, "the eye travels the whole forward limit along the view");
+    }
+}
+
+// The pose as the commit hook shapes it for one frame: the stock sights share
+// first, then the zoom.
+AppliedPose ShapedPose(AdsFade& fade, AimMode mode, bool aiming, unsigned long long nowMs, float zoom = 1.0f) {
+    AppliedPose pose{20.0f, -10.0f, 7.0f, 0.25f, 0.1f, -0.4f};
+    ScalePoseForStockSights(fade.Update(StockSightsEngaged(mode, aiming), nowMs), pose);
+    ScalePoseForZoom(zoom, pose);
+    return pose;
+}
+
+bool PoseUntouched(const AppliedPose& p) {
+    return p.yaw == 20.0f && p.pitch == -10.0f && p.roll == 7.0f && p.x == 0.25f && p.y == 0.1f && p.z == -0.4f;
+}
+
+// At the hip stock sights passes the pose through. With the aim zoom in, yaw,
+// pitch and all three lean axes are gone and roll is the tracker's roll.
+void StockSightsTakesTheHeadOutOfTheAimAndKeepsRoll() {
+    AdsFade fade;
+    Check(PoseUntouched(ShapedPose(fade, AimMode::StockSights, false, 1000)), "stock sights at the hip passes the pose through");
+    ShapedPose(fade, AimMode::StockSights, true, 2000);
+    const AppliedPose up = ShapedPose(fade, AimMode::StockSights, true, 2000 + AdsFade::kLowerMs);
+    Check(up.yaw == 0.0f && up.pitch == 0.0f, "aim zoom in: yaw and pitch are gone");
+    Check(up.x == 0.0f && up.y == 0.0f && up.z == 0.0f, "aim zoom in: the whole lean is gone, the part along the view too");
+    Check(up.roll == 7.0f, "aim zoom in: roll is the tracker's roll");
+}
+
+// Part way through, yaw, pitch and the lean carry the same share and roll is
+// whole. A reversal, from the aim button or from the mode key, continues from
+// where the transition is.
+void StockSightsEasesAndReversesWithoutAStep() {
+    AdsFade fade;
+    ShapedPose(fade, AimMode::StockSights, true, 1000);
+    const AppliedPose mid = ShapedPose(fade, AimMode::StockSights, true, 1000 + AdsFade::kLowerMs / 2);
+    const float share = mid.yaw / 20.0f;
+    Check(share > 0.0f && share < 1.0f, "mid-transition the share is between the ends");
+    CheckNear(mid.pitch, -10.0f * share, kTol, "pitch carries the same share as yaw");
+    CheckNear(mid.x, 0.25f * share, kTol, "x carries the same share");
+    CheckNear(mid.y, 0.1f * share, kTol, "y carries the same share");
+    CheckNear(mid.z, -0.4f * share, kTol, "z carries the same share");
+    Check(mid.roll == 7.0f, "roll is untouched mid-transition");
+
+    const AppliedPose released = ShapedPose(fade, AimMode::StockSights, false, 1001 + AdsFade::kLowerMs / 2);
+    CheckNear(released.yaw, mid.yaw, 0.5f, "releasing the aim button continues from where the transition was");
+
+    AdsFade keyed;
+    ShapedPose(keyed, AimMode::StockSights, true, 1000);
+    const AppliedPose before = ShapedPose(keyed, AimMode::StockSights, true, 1000 + AdsFade::kLowerMs / 2);
+    const AppliedPose after = ShapedPose(keyed, AimMode::SightsLocked, true, 1001 + AdsFade::kLowerMs / 2);
+    CheckNear(after.yaw, before.yaw, 0.5f, "the mode key mid-aim continues from where the transition was");
+    const AppliedPose back = ShapedPose(keyed, AimMode::SightsLocked, true, 5000);
+    Check(PoseUntouched(back), "and eases the whole pose back in");
+}
+
+// In the other three modes the share is 1 with the aim zoom in or out, and
+// modes 2 and 3 give the same pose and the same weapon eye.
+void TheOtherModesNeverEaseThePose() {
+    for (AimMode mode : {AimMode::SightsLocked, AimMode::FreeLookMarker, AimMode::TrueFreeLook}) {
+        AdsFade fade;
+        Check(PoseUntouched(ShapedPose(fade, mode, false, 1000)), "hip: the pose passes through");
+        Check(PoseUntouched(ShapedPose(fade, mode, true, 2000)), "aim zoom in: rotation and lean are untouched");
+        Check(PoseUntouched(ShapedPose(fade, mode, true, 9000)), "and stay untouched");
+    }
+    Check(IsFreeLook(AimMode::FreeLookMarker) && IsFreeLook(AimMode::TrueFreeLook),
+          "modes 2 and 3 place the weapon from the same eye");
+    Check(!IsFreeLook(AimMode::SightsLocked), "sights locked places the weapon from the leaned eye");
+    Check(!IsFreeLook(cameraunlock::ads::DecodeAimMode(true, false, true)),
+          "stock sights places the weapon as sights locked does, with TrueFreeLook set beside it too");
+}
+
+// Leaning in with the aim zoom in: in modes 1 to 3 the whole forward limit is
+// applied at any zoom, and in stock sights none of it is.
+void TheForwardLeanThroughTheAimZoom() {
+    const float tight = ZoomFactor(10.0f, 1.0f);
+    for (AimMode mode : {AimMode::SightsLocked, AimMode::FreeLookMarker, AimMode::TrueFreeLook}) {
+        AdsFade fade;
+        ShapedPose(fade, mode, true, 1000, tight);
+        Check(ShapedPose(fade, mode, true, 5000, tight).z == -0.4f, "modes 1 to 3: the forward lean is whole through the tightest zoom");
+    }
+    AdsFade fade;
+    ShapedPose(fade, AimMode::StockSights, true, 1000, tight);
+    Check(ShapedPose(fade, AimMode::StockSights, true, 5000, tight).z == 0.0f, "stock sights: no forward lean with the aim zoom in");
 }
 
 }  // namespace
@@ -508,7 +616,12 @@ int main() {
     ComposingWithoutPositionLeavesTheEyeWhereItWas();
     TheWeaponEyeFollowsTheMode();
     TheWeaponEyeSlidesBetweenTheModes();
-    ZoomScalesYawPitchAndLeanButNotRoll();
+    ZoomScalesYawPitchAndTheLateralLeanOnly();
+    AForwardLeanIsAppliedInFullAtAnyZoom();
+    StockSightsTakesTheHeadOutOfTheAimAndKeepsRoll();
+    StockSightsEasesAndReversesWithoutAStep();
+    TheOtherModesNeverEaseThePose();
+    TheForwardLeanThroughTheAimZoom();
 
     if (g_failures != 0) {
         std::printf("camera_math_test: %d failure(s)\n", g_failures);

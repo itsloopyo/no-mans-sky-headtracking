@@ -40,8 +40,16 @@ struct Config {
 
     // false: the multitool is placed at the leaned eye, so a lean never takes
     // it off the eye. true: it stays at the un-leaned eye and the leaned head
-    // moves around it. Its key saves it.
+    // moves around it. With freeLookMarker and stockSights it is the aim mode,
+    // and the aim mode key saves all three.
     bool trueFreeLook = false;
+    // The game's own crosshair already marks the shot in every mode, so the mod
+    // draws no marker and this row changes nothing on screen. It is kept so the
+    // aim mode cycle has the same stops here as in every other shooter.
+    bool freeLookMarker = false;
+    // true: while the game's aim zoom is in, the head's yaw, pitch and lean ease
+    // out and only roll stays. It wins over the two above.
+    bool stockSights = false;
 
     std::string toggleKey = cameraunlock::config::schema::ConceptTraits<
         cameraunlock::config::schema::Concept::ToggleKey>::kCanonicalDefault;

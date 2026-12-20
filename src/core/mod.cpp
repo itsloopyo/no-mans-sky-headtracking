@@ -69,8 +69,10 @@ bool Mod::Initialize(HMODULE hModule) {
     HT_LOG("Smoothing: local=%.2f remote=%.2f",
            m_config.localSmoothing, m_config.remoteSmoothing);
     m_session.SetMode(StartupTrackingMode(m_config));
-    m_trueFreeLook.store(m_config.trueFreeLook, std::memory_order_release);
-    HT_LOG("Aim: %s.", m_config.trueFreeLook ? "true free look" : "sights locked");
+    const auto aimMode = cameraunlock::ads::DecodeAimMode(m_config.trueFreeLook, m_config.freeLookMarker,
+                                                          m_config.stockSights);
+    m_aimMode.store(aimMode, std::memory_order_release);
+    HT_LOG("%s.", cameraunlock::ads::AimModeLabel(aimMode));
 
     // UDP receiver.
     m_receiver.SetLog([](const std::string& msg) {
@@ -133,13 +135,18 @@ void Mod::CycleTrackingMode() {
     if (!saved.reason.empty()) HT_LOG("%s", saved.reason.c_str());
 }
 
-void Mod::ToggleTrueFreeLook() {
-    const bool on = !m_trueFreeLook.load(std::memory_order_acquire);
-    m_trueFreeLook.store(on, std::memory_order_release);
+void Mod::CycleAimMode() {
+    const auto mode = cameraunlock::ads::NextAimMode(m_aimMode.load(std::memory_order_acquire));
+    m_aimMode.store(mode, std::memory_order_release);
     // The mod has no overlay, so the toast is this line.
-    HT_LOG("%s", on ? "True free look: ON" : "True free look: OFF (sights locked)");
+    HT_LOG("%s", cameraunlock::ads::AimModeLabel(mode));
 
-    const auto saved = m_configOwner->Save([on](Config& c) { c.trueFreeLook = on; });
+    const auto settings = cameraunlock::ads::EncodeAimMode(mode);
+    const auto saved = m_configOwner->Save([settings](Config& c) {
+        c.trueFreeLook = settings.trueFreeLook;
+        c.freeLookMarker = settings.freeLookMarker;
+        c.stockSights = settings.stockSights;
+    });
     LogLines(saved.log);
     if (!saved.reason.empty()) HT_LOG("%s", saved.reason.c_str());
 }

@@ -419,6 +419,8 @@ Record ConfigRecord(const NMSHT::Config& c) {
     record["hotkey.CycleTrackingMode"] = ListBindings(c.cycleTrackingModeKey);
     record["hotkey.TrueFreeLook"] = ListBindings(c.trueFreeLookKey);
     record["field.trueFreeLook"] = Flag(c.trueFreeLook);
+    record["field.freeLookMarker"] = Flag(c.freeLookMarker);
+    record["field.stockSights"] = Flag(c.stockSights);
     record["hotkey.SweepFreeze"] = ListBindings(c.sweepFreezeKey);
     return record;
 }
@@ -497,7 +499,9 @@ std::vector<std::string> UnexplainedMigrationDifferences(const Record& import, c
         }
         // A setting the published build did not have (its [ADS] Mode was the
         // retired aim cycle, never free look) migrates at the built-in value.
-        if ((name == "field.trueFreeLook" || name == "hotkey.TrueFreeLook") && i == import.end() &&
+        if ((name == "field.trueFreeLook" || name == "field.freeLookMarker" || name == "field.stockSights" ||
+             name == "hotkey.TrueFreeLook") &&
+            i == import.end() &&
             m != migration.end() && m->second == ConfigRecord(NMSHT::ConfigTable().defaults()).at(name)) {
             explained.insert("new-setting");
             continue;
@@ -639,7 +643,7 @@ const char* const kSkewedDefaults =
     "[General]\r\nEnableOnStartup=false\r\nRotationEnabled=false\r\n\r\n"
     "[Smoothing]\r\nLocalSmoothing=0.5\r\nRemoteSmoothing=0.5\r\n\r\n"
     "[Position]\r\nPositionEnabled=true\r\nPositionLimitX=0.5\r\nPositionLimitY=0.5\r\n"
-    "PositionLimitYDown=0.5\r\nPositionLimitZ=0.5\r\nPositionLimitZBack=0.5\r\nTrueFreeLook=true\r\n\r\n"
+    "PositionLimitYDown=0.5\r\nPositionLimitZ=0.5\r\nPositionLimitZBack=0.5\r\nTrueFreeLook=true\r\nFreeLookMarker=true\r\nStockSights=true\r\n\r\n"
     "[Hotkeys]\r\nToggleKey=F8\r\nCycleTrackingModeKey=F9\r\nTrueFreeLookKey=F10\r\n";
 
 // Each global row the table binds: the concept, the fields of ImportRecord the
@@ -669,6 +673,8 @@ std::vector<GlobalRow> GlobalRows() {
         {C::ToggleKey, {"field.toggleKey"}, {"hotkey.Toggle"}},
         {C::CycleTrackingModeKey, {"field.cycleModeKey"}, {"hotkey.CycleTrackingMode"}},
         {C::TrueFreeLook, {}, {"field.trueFreeLook"}},
+        {C::FreeLookMarker, {}, {"field.freeLookMarker"}},
+        {C::StockSights, {}, {"field.stockSights"}},
         {C::TrueFreeLookKey, {}, {"hotkey.TrueFreeLook"}},
     };
 }
@@ -880,7 +886,7 @@ int main(int argc, char** argv) {
         {"pose-shaping", "approved change pose_shaping: a sensitivity or inversion off the shipped identity, dropped"},
         {"reticle", "approved change reticle: [Reticle] FollowAim=false, dropped; the crosshair follows the aim"},
         {"caller-none", "a caller list of none, carried as 0x0, which no call returns to"},
-        {"new-setting", "TrueFreeLook and TrueFreeLookKey, which the published build did not have, at their defaults"},
+        {"new-setting", "TrueFreeLook, FreeLookMarker, StockSights and TrueFreeLookKey, which the published build did not have, at their defaults"},
     };
     for (const auto& [id, description] : kAllowances) {
         const auto seen = allowancesSeen.find(id);

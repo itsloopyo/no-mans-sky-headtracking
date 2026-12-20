@@ -16,7 +16,7 @@ void HotkeyHandler::Start(const Config& config) {
     cameraunlock::input::RegisterKeyBindings(m_poller, KeyBindings(config.cycleTrackingModeKey),
                                              []() { Mod::Instance().CycleTrackingMode(); });
     cameraunlock::input::RegisterKeyBindings(m_poller, KeyBindings(config.trueFreeLookKey),
-                                             []() { Mod::Instance().ToggleTrueFreeLook(); });
+                                             []() { Mod::Instance().CycleAimMode(); });
     if (config.aimCallerSweep || config.cullCallerSweep) {
         cameraunlock::input::RegisterKeyBindings(m_poller, KeyBindings(config.sweepFreezeKey),
                                                  []() { RequestSweepFreeze(); });

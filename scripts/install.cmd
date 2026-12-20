@@ -31,7 +31,7 @@ set "SHIM_MARKER=NoMansSkyHeadTracking"
 :: older version then, which a seeded CameraUnlock.ini would stop.
 set "MOD_SEED_FILES="
 :: Post-install help text. `&echo ` starts each further line.
-set "MOD_CONTROLS=Controls:&echo   End     / Ctrl+Shift+Y  - Toggle head tracking on/off&echo   Page Up / Ctrl+Shift+G  - Cycle tracking mode (both / rotation only / position only)&echo   Insert  / Ctrl+Shift+U  - Toggle true free look (sights locked / true free look)"
+set "MOD_CONTROLS=Controls:&echo   End     / Ctrl+Shift+Y  - Toggle head tracking on/off&echo   Page Up / Ctrl+Shift+G  - Cycle tracking mode (both / rotation only / position only)&echo   Insert  / Ctrl+Shift+U  - Cycle aim mode (sights locked / free look with marker / true free look / stock sights)"
 :: Not used by this mod. Set blank so a value another mod's wrapper left in
 :: the same console does not reach the body.
 set "SHIM_MARKER_ALT="

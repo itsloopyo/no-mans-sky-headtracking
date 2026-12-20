@@ -464,12 +464,17 @@ void NoteCommitThread() {
 // frame. The copy accessor does not run on the commit thread, so calling it
 // there raced the real camera path over that state and stole its dt.
 AppliedPose g_lastPose{};
+float g_lastZoom = 1.0f;
+float g_lastStockShare = 1.0f;
 
 // How much of the lean the multitool's eye carries: 1 in sights locked, 0 in
-// true free look. Fed the mode as its aim state, AdsFade rests at the leaned eye
-// in sights locked, and the toggle slides the multitool between the two eyes
-// instead of stepping it by the whole lean. Commit thread only.
+// either free look mode. Fed the mode as its aim state, AdsFade rests at the leaned eye
+// in sights locked and stock sights, and the mode key slides the multitool between
+// the two eyes instead of stepping it by the whole lean. Commit thread only.
 cameraunlock::ads::AdsFade g_weaponEyeFade;
+// Stock sights: the share of yaw, pitch and the lean that reaches the view.
+// Commit thread only.
+cameraunlock::ads::AdsFade g_stockSightsFade;
 // The frame-phase counters are the answer to "is the pipeline reaching the
 // renderer", so they have to keep appearing for the whole session: a single
 // report at startup cannot date the moment tracking stopped. The rate is the
@@ -500,6 +505,8 @@ void ReportFramePhase() {
            (unsigned long long)g_suppressed.load(),
            g_lastPose.yaw, g_beginThread.load(),
            (unsigned long long)g_servedClean.load());
+    HT_LOG("            lean applied (%.3f %.3f %.3f) m, z negative forward, zoom factor %.4f, stock sights share %.3f",
+           g_lastPose.x, g_lastPose.y, g_lastPose.z, g_lastZoom, g_lastStockShare);
     if (g_trackedServed.load() != 0) {
         HT_LOG("            tracked camera served to culling: %llu",
                (unsigned long long)g_trackedServed.load());
@@ -753,6 +760,16 @@ void StandDown() {
     g_appliedPub.store(nullptr, std::memory_order_release);
     g_pairPub.store(nullptr, std::memory_order_release);
     g_scenePair.store(nullptr, std::memory_order_release);
+    g_stockSightsFade.Reset();
+}
+
+// One line per change of the aim state, which is what the stock sights fade and
+// every in-game check of it are read against.
+void NoteAimState(bool aiming) {
+    static int last = -1;
+    if (last == static_cast<int>(aiming)) return;
+    last = static_cast<int>(aiming);
+    HT_LOG("Aim: %s.", aiming ? "zoomed in" : "not zoomed");
 }
 
 // Edge-triggered, so a suppression that lasts a whole loading screen leaves one
@@ -962,7 +979,14 @@ void OnRenderPhaseBegin(void* committedCamera) {
     }
     // Before anything else reads the pose, so the camera, the weapon, the
     // reticle and the log all describe the view the player is looking through.
+    const ULONGLONG now = GetTickCount64();
+    const cameraunlock::ads::AimMode aimMode = Mod::Instance().AimMode();
+    const bool aiming = AimZoomIsIn(zoom);
+    NoteAimState(aiming);
+    g_lastStockShare = g_stockSightsFade.Update(cameraunlock::ads::StockSightsEngaged(aimMode, aiming), now);
+    ScalePoseForStockSights(g_lastStockShare, pose);
     ScalePoseForZoom(zoom, pose);
+    g_lastZoom = zoom;
     g_lastPose = { pose.yaw, pose.pitch, pose.roll,
                    havePosition ? pose.x : 0.0f,
                    havePosition ? pose.y : 0.0f,
@@ -995,7 +1019,7 @@ void OnRenderPhaseBegin(void* committedCamera) {
 
     g_appliedDiffers.store(!WrittenRowsEqual(rows, clean), std::memory_order_release);
     PublishApplied(rows);
-    PublishPair(clean, rows, g_weaponEyeFade.Update(Mod::Instance().IsTrueFreeLook(), GetTickCount64()), n);
+    PublishPair(clean, rows, g_weaponEyeFade.Update(cameraunlock::ads::IsFreeLook(aimMode), now), n);
     g_applyCount.fetch_add(1, std::memory_order_relaxed);
 }
 

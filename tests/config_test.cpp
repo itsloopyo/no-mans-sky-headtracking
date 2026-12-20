@@ -8,6 +8,7 @@
 
 #include "core/config.h"
 
+#include <cameraunlock/ads/aim_mode.h>
 #include <cameraunlock/config/canonical_ini.h>
 
 #include <windows.h>
@@ -129,7 +130,8 @@ void DefaultsAreTheFleetDefaults() {
     Check(freeze.size() == 1 && freeze[0].vk == 'J' &&
               freeze[0].modifiers == (KeyModifiers::kCtrl | KeyModifiers::kShift),
           "SweepFreezeKey registers Ctrl+Shift+J");
-    Check(!defaults.trueFreeLook, "TrueFreeLook defaults to false: sights locked");
+    Check(!defaults.trueFreeLook && !defaults.freeLookMarker && !defaults.stockSights,
+          "TrueFreeLook, FreeLookMarker and StockSights default to false: sights locked");
     const auto freeLook = NMSHT::KeyBindings(defaults.trueFreeLookKey);
     Check(freeLook.size() == 2 && freeLook[0].vk == VK_INSERT && freeLook[0].modifiers == KeyModifiers::kNone &&
               freeLook[1].vk == 'U' && freeLook[1].modifiers == (KeyModifiers::kCtrl | KeyModifiers::kShift),
@@ -197,33 +199,83 @@ void TheModeCycleSavesOnlyItsRows(const fs::path& dir) {
     Check(again.config.enableOnStartup, "EnableOnStartup stays as the file had it");
 }
 
-// The free-look key's save changes the TrueFreeLook line and no other byte, and
-// the next launch comes back in the mode last chosen.
-void TheFreeLookToggleSavesOnlyItsRow(const fs::path& dir) {
-    const fs::path folder = dir / "freelook";
+// Each press of the aim mode key saves the three values in one save, changes no other
+// byte, and the next launch comes back in the mode last chosen.
+void TheAimModeCycleSavesOnlyItsRows(const fs::path& dir) {
+    namespace ads = cameraunlock::ads;
+    const fs::path folder = dir / "aimmode";
     fs::create_directories(folder);
-    const fs::path defaults = dir / "freelook-global" / "Defaults.ini";
+    const fs::path defaults = dir / "aimmode-global" / "Defaults.ini";
     const fs::path path = folder / "CameraUnlock.ini";
     cfg::ConfigOwner<Config> owner(Options(folder, defaults));
-    Check(owner.Load().status == cfg::ConfigLoadStatus::Created, "a first launch creates the file");
-    const std::string fresh = ReadBytes(path);
+    const auto created = owner.Load();
+    Check(created.status == cfg::ConfigLoadStatus::Created, "a first launch creates the file");
+    const auto modeOf = [](const Config& c) {
+        return ads::DecodeAimMode(c.trueFreeLook, c.freeLookMarker, c.stockSights);
+    };
+    Check(modeOf(created.config) == ads::AimMode::SightsLocked, "a first launch is in sights locked");
 
-    Check(owner.Save([](Config& c) { c.trueFreeLook = true; }).status == cfg::ConfigSaveStatus::Saved,
-          "true free look saves");
-    const std::string on = ReadBytes(path);
-    const auto first = ChangedLines(fresh, on);
-    Check(first.size() == 1 && first[0] == "TrueFreeLook=default -> TrueFreeLook=true",
-          "turning true free look on changes only its own line");
-    Check(cfg::ConfigOwner<Config>(Options(folder, defaults)).Load().config.trueFreeLook,
-          "a restart comes back in true free look");
+    const auto press = [&](ads::AimMode from) {
+        const ads::AimMode next = ads::NextAimMode(from);
+        const auto settings = ads::EncodeAimMode(next);
+        const std::string before = ReadBytes(path);
+        const auto saved = owner.Save([settings](Config& c) {
+            c.trueFreeLook = settings.trueFreeLook;
+            c.freeLookMarker = settings.freeLookMarker;
+            c.stockSights = settings.stockSights;
+        });
+        Check(saved.status == cfg::ConfigSaveStatus::Saved, std::string(ads::AimModeLabel(next)) + " saves");
+        Check(modeOf(cfg::ConfigOwner<Config>(Options(folder, defaults)).Load().config) == next,
+              std::string("a restart comes back in ") + ads::AimModeLabel(next));
+        return ChangedLines(before, ReadBytes(path));
+    };
 
-    Check(owner.Save([](Config& c) { c.trueFreeLook = false; }).status == cfg::ConfigSaveStatus::Saved,
-          "sights locked saves");
-    const auto second = ChangedLines(on, ReadBytes(path));
-    Check(second.size() == 1 && second[0] == "TrueFreeLook=true -> TrueFreeLook=false",
-          "turning it off changes only its own line");
-    Check(!cfg::ConfigOwner<Config>(Options(folder, defaults)).Load().config.trueFreeLook,
-          "a restart comes back in sights locked");
+    const auto first = press(ads::AimMode::SightsLocked);
+    Check(first.size() == 3 && first[0] == "TrueFreeLook=default -> TrueFreeLook=true" &&
+              first[1] == "FreeLookMarker=default -> FreeLookMarker=true" &&
+              first[2] == "StockSights=default -> StockSights=false",
+          "the first press writes the three aim mode rows over default, free look with a marker, and changes no other byte");
+    const auto second = press(ads::AimMode::FreeLookMarker);
+    Check(second.size() == 1 && second[0] == "FreeLookMarker=true -> FreeLookMarker=false",
+          "the second press is true free look: only the marker line changes");
+    const auto third = press(ads::AimMode::TrueFreeLook);
+    Check(third.size() == 2 && third[0] == "TrueFreeLook=true -> TrueFreeLook=false" &&
+              third[1] == "StockSights=false -> StockSights=true",
+          "the third press is stock sights: free look goes off and stock sights on");
+    const auto fourth = press(ads::AimMode::StockSights);
+    Check(fourth.size() == 1 && fourth[0] == "StockSights=true -> StockSights=false",
+          "the fourth press is back in sights locked");
+}
+
+// A file from before the marker existed holds TrueFreeLook alone and stays in
+// true free look. The marker bit alone is sights locked. StockSights is stock
+// sights whatever the other two hold.
+void TheAimModeSettingsDecode(const fs::path& dir) {
+    namespace ads = cameraunlock::ads;
+    const auto load = [&dir](const char* name, std::initializer_list<const char*> keys) {
+        const fs::path folder = dir / name;
+        fs::create_directories(folder);
+        std::string text = Rendered();
+        for (const char* key : keys) {
+            const std::string from = std::string(key) + "=default";
+            const auto at = text.find(from);
+            Check(at != std::string::npos, "the committed file holds " + from);
+            text.replace(at, from.size(), std::string(key) + "=true");
+        }
+        WriteBytes(folder / "CameraUnlock.ini", text);
+        const auto loaded =
+            cfg::ConfigOwner<Config>(Options(folder, dir / (std::string(name) + "-global") / "Defaults.ini")).Load();
+        Check(loaded.status == cfg::ConfigLoadStatus::Canonical, std::string(name) + " loads as canonical");
+        return ads::DecodeAimMode(loaded.config.trueFreeLook, loaded.config.freeLookMarker,
+                                  loaded.config.stockSights);
+    };
+    Check(load("aim-freelook-only", {"TrueFreeLook"}) == ads::AimMode::TrueFreeLook,
+          "TrueFreeLook alone is true free look");
+    Check(load("aim-marker-only", {"FreeLookMarker"}) == ads::AimMode::SightsLocked,
+          "FreeLookMarker alone is sights locked");
+    Check(load("aim-stock-only", {"StockSights"}) == ads::AimMode::StockSights, "StockSights alone is stock sights");
+    Check(load("aim-stock-all", {"TrueFreeLook", "FreeLookMarker", "StockSights"}) == ads::AimMode::StockSights,
+          "StockSights wins over the other two");
 }
 
 // The retired ADS cycle's keys, in a legacy file or in CameraUnlock.ini, load
@@ -236,7 +288,8 @@ void TheRetiredAdsModeIsIgnored(const fs::path& dir) {
     Check(imported.status == cfg::ConfigLoadStatus::Migrated,
           std::string("a legacy file carrying [ADS] Mode migrates, not ") + cfg::ConfigLoadStatusName(imported.status) +
               ": " + imported.reason);
-    Check(!imported.config.trueFreeLook, "a legacy [ADS] Mode=tracked leaves true free look off");
+    Check(!imported.config.trueFreeLook && !imported.config.freeLookMarker && !imported.config.stockSights,
+          "a legacy [ADS] Mode=tracked leaves all three aim mode values off");
     Check(imported.config.trueFreeLookKey == "Insert, Ctrl+Shift+U", "and the free-look key at its default");
 
     const fs::path canonicalFolder = dir / "ads-canonical";
@@ -247,7 +300,8 @@ void TheRetiredAdsModeIsIgnored(const fs::path& dir) {
     Check(loaded.status == cfg::ConfigLoadStatus::Canonical,
           std::string("CameraUnlock.ini carrying ads_mode still loads as canonical, not ") +
               cfg::ConfigLoadStatusName(loaded.status) + ": " + loaded.reason);
-    Check(!loaded.config.trueFreeLook, "an ads_mode line leaves true free look off");
+    Check(!loaded.config.trueFreeLook && !loaded.config.freeLookMarker && !loaded.config.stockSights,
+          "an ads_mode line leaves all three aim mode values off");
 }
 
 void AnEditIsPickedUpMidSession(const fs::path& dir) {
@@ -310,7 +364,8 @@ int main(int argc, char** argv) {
     RenderMatchesCommittedFile();
     DefaultsAreTheFleetDefaults();
     TheModeCycleSavesOnlyItsRows(dir);
-    TheFreeLookToggleSavesOnlyItsRow(dir);
+    TheAimModeCycleSavesOnlyItsRows(dir);
+    TheAimModeSettingsDecode(dir);
     TheRetiredAdsModeIsIgnored(dir);
     AnEditIsPickedUpMidSession(dir);
     DefaultRowsFollowDefaultsIni(dir);

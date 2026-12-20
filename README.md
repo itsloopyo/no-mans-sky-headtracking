@@ -153,7 +153,7 @@ game's rows say `default` (see [Configuration](#configuration)).
 |-----------------------|-------------|-----------------|
 | Toggle tracking       | `End`       | `Ctrl+Shift+Y`  |
 | Cycle tracking mode   | `Page Up`   | `Ctrl+Shift+G`  |
-| Toggle true free look | `Insert`    | `Ctrl+Shift+U`  |
+| Cycle aim mode        | `Insert`    | `Ctrl+Shift+U`  |
 
 `Page Up` / `Ctrl+Shift+G` cycles tracking mode:
 
@@ -168,20 +168,35 @@ it is on at startup is `[General] EnableOnStartup`.
 
 ### Aiming down sights
 
-Head tracking stays on while you aim. The weapon stays where your mouse or
-controller points it, so with your head turned it sits off to one side with its
-sights still lined up, and your rounds land where those sights point. Head
-movement is scaled to the zoom, so aiming does not magnify it.
+Head tracking stays on while you aim, unless you pick stock sights below. The
+weapon stays where your mouse or controller points it, so with your head turned
+it sits off to one side with its sights still lined up, and your rounds land
+where those sights point. Turning your head and leaning sideways or up and down
+are scaled to the zoom, so aiming does not magnify them. Leaning in and back is
+not scaled: it moves your eye the same distance at any zoom.
 
-By default the multitool is drawn from your leaned eye, so leaning never takes
-your eye off the sights. `Insert` / `Ctrl+Shift+U` switches to **true free
-look**: the multitool is drawn from where your eye is without the lean, so it
-stays put and your head moves freely around it, and to see down the sights you
-have to put your head behind them, as you would in VR. It is hard, and it is off
-by default. Switching slides the multitool between the two rather than jumping.
-The mod does not read whether you are aiming, so the mode you pick holds whether
-or not the sights are up. The mod saves it, so it holds the next time you start
-the game too.
+`Insert` / `Ctrl+Shift+U` cycles four ways of aiming, and the mod saves the one
+you pick, so it holds the next time you start the game:
+
+1. **Sights locked** (default) - the multitool is drawn from your leaned eye,
+   so leaning never takes your eye off the sights.
+2. **Free look with a marker** - the multitool is drawn from where your eye is
+   without the lean, so it stays put and your head moves freely around it. The
+   mod draws no marker of its own in this game: the game's own crosshair is the
+   marker, and the mod already moves it to where your shot lands in every mode.
+   So this mode looks the same as true free look.
+3. **True free look** - the same. To see down the sights you have to put your
+   head behind them, as you would in VR. It is hard.
+4. **Stock sights** - while the sights are up your head stops turning and
+   leaning the view, so the sights sit in the centre as they do without head
+   tracking. Tilting your head still tilts the view. When you lower the weapon
+   the view goes back to where you are looking.
+
+Switching slides the multitool between the two eyes rather than jumping. Where
+the multitool is drawn in the first three modes does not depend on whether you
+are aiming, so it holds whether or not the sights are up. Stock sights acts only
+while the game's aim zoom is in, and the view eases there and back rather than
+jumping.
 
 ## Configuration
 
@@ -203,6 +218,8 @@ The built-in value of each setting set to `default` below:
 - `RemoteSmoothing=0.15`
 - `PositionEnabled=true`
 - `TrueFreeLook=false`
+- `FreeLookMarker=false`
+- `StockSights=false`
 - `PositionLimitX=0.3`
 - `PositionLimitY=0.2`
 - `PositionLimitYDown=0.2`
@@ -255,6 +272,12 @@ PositionEnabled=default
 ; false: while you aim down the sights, leaning keeps your eye on the sights.
 ; true: the weapon stays put and your head moves freely around it (true free look).
 TrueFreeLook=default
+; true, with TrueFreeLook=true: an aim marker shows where your shot will land while you aim down the sights.
+; It does nothing while TrueFreeLook is false.
+FreeLookMarker=default
+; true: while you aim down the sights your head stops moving the view, apart from tilting it,
+; so the sights sit in the centre as they do without head tracking. At the hip nothing changes.
+StockSights=default
 ; How far, in metres, leaning left or right can move the view.
 PositionLimitX=default
 ; How far, in metres, raising your head can move the view.
@@ -359,9 +382,15 @@ ReticleSweep=false
 - **The weapon is off to one side when I aim down sights.** Your head is
   turned: the weapon stays on your aim and you are looking past it. Turn back to
   it, or move your aim to where you are looking.
-- **I can't see down the sights, they are misaligned.** You are in true free
-  look and your head is leaned off them. Move your head back behind them, or
-  press `Insert` / `Ctrl+Shift+U` to return to sights locked.
+- **I can't see down the sights, they are misaligned.** You are in one of the
+  free look modes and your head is leaned off them. Move your head back behind
+  them, or press `Insert` / `Ctrl+Shift+U` until `HeadTracking.log` says
+  `Aim mode: sights locked`.
+- **The view swings when I raise or lower the sights.** You are in stock sights
+  with your head turned: the view goes to your aim while the sights are up and
+  back to where you are looking when they come down. Press `Insert` /
+  `Ctrl+Shift+U` for another mode if you want head tracking to carry on through
+  the aim.
 - **Filing a bug report.** Set `[Debug] Diagnostics=true` in `CameraUnlock.ini`,
   relaunch, reproduce, and attach `HeadTracking.log`.
 

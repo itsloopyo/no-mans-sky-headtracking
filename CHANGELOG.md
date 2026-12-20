@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Insert / Ctrl+Shift+U now cycles four aim modes instead of toggling two: sights locked, free look with a marker, true free look, stock sights. Free look with a marker is saved as `[Position] FreeLookMarker` and stock sights as `[Position] StockSights`, beside `TrueFreeLook`. In this game the game's own crosshair is the marker, so the mod draws none and free look with a marker looks the same as true free look. In stock sights your head stops turning and leaning the view while the sights are up, so the sights sit in the centre as they do without head tracking. Tilting your head still tilts the view, and the view eases back to where you are looking when you lower the weapon. A config that has `TrueFreeLook=true` stays in true free look.
+- Leaning in and back is no longer scaled down by the game's zoom, so a zoom does not shorten how far you can lean in. Turning your head and leaning sideways or up and down are still scaled to the zoom.
+- `HeadTracking.log` reports the lean the mod applied and the zoom factor beside its periodic frame counters.
+
 ## [0.2.0] - 2026-09-30
 
 ### Changed
