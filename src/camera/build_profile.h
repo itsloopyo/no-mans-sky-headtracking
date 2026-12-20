@@ -249,6 +249,20 @@ struct BuildProfile {
     // already pins, and an unpinned Steam build keeps the first-person-only
     // behaviour it had.
     std::uint32_t cameraCommitThirdPersonRva = 0;
+
+    // The camera the renderer culls with, on a decoupleByRowBlock build. The
+    // play state keeps two copies of the live camera, the render rows it draws
+    // from at state + cullDrawnFromState and the camera's own rows it culls
+    // with at state + cullOwnFromState, and cullTestRva is the first
+    // instruction of its row-by-row test of one against the other, with the
+    // state in general register cullStateReg (rax = 0). The camera's own rows
+    // are left clean on such a build, so without this the scene is culled for
+    // the un-turned view and scenery goes missing at the edge of a head turn.
+    // All zero: the cull camera is left as the engine filled it.
+    std::uint32_t cullTestRva = 0;
+    int cullStateReg = 0;
+    std::uint32_t cullDrawnFromState = 0;
+    std::uint32_t cullOwnFromState = 0;
 };
 
 // Selects the profile matching the running EXE, or nullptr if none match.

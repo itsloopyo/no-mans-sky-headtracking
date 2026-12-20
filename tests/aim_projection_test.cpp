@@ -21,6 +21,7 @@ using NMSHT::ComposeTrackedRows;
 using NMSHT::CopyTransform;
 using NMSHT::kTransformFloats;
 using NMSHT::ProjectCleanAimIntoTrackedView;
+using NMSHT::ReprojectCleanPointIntoTrackedView;
 
 namespace {
 
@@ -275,7 +276,68 @@ void ALeanDoesNotMoveTheReticle() {
 
 }  // namespace
 
+// A ship's sights on a build that keeps the camera's own rows clean: the game
+// puts each where it belongs in the un-turned view, and it has to move to where
+// that direction sits in the view the head turned.
+void ACentredHeadLeavesAPlacedPointWhereTheGamePutIt() {
+    float clean[kTransformFloats];
+    MakeCamera(clean);
+    float applied[kTransformFloats];
+    Tracked(clean, 0.0f, 0.0f, 0.0f, applied);
+
+    const AimScreenOffset r =
+        ReprojectCleanPointIntoTrackedView(clean, applied, kVFov, kAspect, 0.3f, -0.2f);
+    Check(r.valid, "a placed point reprojects under a centred head");
+    CheckNear(r.ndcX, 0.3f, kTol, "a centred head leaves a placed point alone in x");
+    CheckNear(r.ndcY, -0.2f, kTol, "a centred head leaves a placed point alone in y");
+}
+
+void APointTheHeadTurnsToFaceLandsAtScreenCentre() {
+    float clean[kTransformFloats];
+    MakeCamera(clean);
+    float applied[kTransformFloats];
+    Tracked(clean, 12.0f, 0.0f, 0.0f, applied);
+
+    const float tanV = std::tan(0.5f * kVFov * NMSHT::kDegToRad);
+    const float twelveRight = std::tan(12.0f * NMSHT::kDegToRad) / (tanV * kAspect);
+    const AimScreenOffset r =
+        ReprojectCleanPointIntoTrackedView(clean, applied, kVFov, kAspect, twelveRight, 0.0f);
+    Check(r.valid, "a point 12 degrees right reprojects under a head turned 12 degrees right");
+    CheckNear(r.ndcX, 0.0f, kTol, "the point the head turned to face is at centre in x");
+    CheckNear(r.ndcY, 0.0f, kTol, "and at centre in y");
+}
+
+void TheMiddleOfTheCleanViewIsTheCleanAim() {
+    float clean[kTransformFloats];
+    MakeCamera(clean);
+    float applied[kTransformFloats];
+    Tracked(clean, -17.0f, 9.0f, 6.0f, applied);
+
+    const AimScreenOffset aim = ProjectCleanAimIntoTrackedView(clean, applied, kVFov, kAspect);
+    const AimScreenOffset r =
+        ReprojectCleanPointIntoTrackedView(clean, applied, kVFov, kAspect, 0.0f, 0.0f);
+    Check(aim.valid && r.valid, "both project on a combined pose");
+    CheckNear(r.ndcX, aim.ndcX, kTol, "the middle of the clean view is the clean aim in x");
+    CheckNear(r.ndcY, aim.ndcY, kTol, "the middle of the clean view is the clean aim in y");
+}
+
+void APlacedPointMovesAgainstTheHeadLikeTheAim() {
+    float clean[kTransformFloats];
+    MakeCamera(clean);
+    float applied[kTransformFloats];
+    Tracked(clean, 12.0f, 0.0f, 0.0f, applied);
+
+    const AimScreenOffset r =
+        ReprojectCleanPointIntoTrackedView(clean, applied, kVFov, kAspect, -0.25f, 0.4f);
+    Check(r.valid, "an off-centre point reprojects");
+    Check(r.ndcX < -0.25f, "a head turned right moves a placed point further left");
+}
+
 int main() {
+    ACentredHeadLeavesAPlacedPointWhereTheGamePutIt();
+    APointTheHeadTurnsToFaceLandsAtScreenCentre();
+    TheMiddleOfTheCleanViewIsTheCleanAim();
+    APlacedPointMovesAgainstTheHeadLikeTheAim();
     ACentredHeadLeavesTheReticleAtScreenCentre();
     TurningTheHeadRightMovesTheReticleLeft();
     LookingUpMovesTheReticleDown();

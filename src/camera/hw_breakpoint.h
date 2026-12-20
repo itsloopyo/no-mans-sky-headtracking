@@ -25,6 +25,9 @@ constexpr int kSlotCrosshairProbe = 3;
 // data-watch slot because that watch is a diagnostic nobody runs in play, and
 // camera_hook leaves the third-person site unarmed when the watch is on.
 constexpr int kSlotCommitThirdPerson = kSlotDataWatch;
+// The cull camera hook shares the crosshair probe's register: the probe is a
+// diagnostic, and with it on the cull camera is left as the engine filled it.
+constexpr int kSlotCullView = kSlotCrosshairProbe;
 
 // Bit in DR6 that a hit on `slot` sets, for a handler to test and clear.
 constexpr std::uint64_t Dr6BitFor(int slot) { return 1ull << slot; }

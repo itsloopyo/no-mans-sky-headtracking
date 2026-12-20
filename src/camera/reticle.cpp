@@ -246,6 +246,9 @@ static_assert(kDataPositionY - kDataPositionX == sizeof(float),
 constexpr std::ptrdiff_t kGfxRenderWidth = 0x34;
 constexpr std::ptrdiff_t kGfxRenderHeight = 0x38;
 std::uint32_t g_gfxManagerPtrRva = 0;
+// The game lays the HUD out through the clean camera: the build keeps the
+// camera's own rows clean and turns only the rows it renders from.
+bool g_cleanCameraLayout = false;
 uintptr_t g_moduleBase = 0;
 
 bool EngineAspect(float& aspect) {
@@ -367,6 +370,35 @@ void ReportGeometry(const float* clean, const float* applied, float fov,
 // those cases - tracking off, tracking suppressed, the camera not yet
 // committed, the head exactly centred - because the frame is then drawn from
 // the camera the game aims down.
+// A ship sight on a build whose camera keeps its own rows clean: the game laid
+// `anchor` out through the clean view, and this is the step, as a percentage of
+// `layer`, that takes it to where the same direction sits in the frame the
+// head-tracked camera drew. Zero with nothing to correct.
+void ShipSightStep(void* layer, void* anchor, float& x, float& y, bool& visible) {
+    x = 0.0f;
+    y = 0.0f;
+    visible = true;
+    const CameraPair* const pair = ReticleCameraPair();
+    if (pair == nullptr) return;
+    float aspect = 0.0f;
+    if (!EngineAspect(aspect)) return;
+    const float layerW = SizeOf(layer, true, 0);
+    const float layerH = SizeOf(layer, false, 0);
+    if (!(layerW > 0.0f) || !(layerH > 0.0f)) return;
+
+    const float fromX = ScreenPosOf(anchor, true, 0);
+    const float fromY = ScreenPosOf(anchor, false, 0);
+    const AimScreenOffset to = ReprojectCleanPointIntoTrackedView(
+        pair->clean, pair->applied, LiveCameraFovDegrees(), aspect,
+        fromX / (0.5f * kReferenceWidth) - 1.0f, 1.0f - fromY / (0.5f * kReferenceHeight));
+    if (!to.valid) {
+        visible = false;
+        return;
+    }
+    x = (0.5f * kReferenceWidth * (1.0f + to.ndcX) - fromX) * 100.0f / layerW;
+    y = (0.5f * kReferenceHeight * (1.0f - to.ndcY) - fromY) * 100.0f / layerH;
+}
+
 // Fills x and y with either a position to write outright (`absolute`), or a
 // step to add to the layout position. Centring is the second kind: with nothing
 // to correct the element belongs exactly where its layout put it, and writing an
@@ -508,9 +540,12 @@ void RenderGuiDetour(void* gui) {
         g_renderOriginal(gui);
         return;
     }
-    // Ship sights already project through the tracked view. Their steering
-    // offsets must not be replaced with the walking camera's forward ray.
-    if (IsInShip()) {
+    // A ship's sights are laid out by the game itself, off the steering, and
+    // must not be replaced with the walking camera's forward ray. Where the
+    // tracked rows are in both of the camera's blocks the game lays them out
+    // through the tracked view and they are already right.
+    const bool inShip = IsInShip();
+    if (inShip && !g_cleanCameraLayout) {
         g_lastX.store(0.0f, std::memory_order_relaxed);
         g_lastY.store(0.0f, std::memory_order_relaxed);
         g_renderOriginal(gui);
@@ -556,7 +591,12 @@ void RenderGuiDetour(void* gui) {
         if (anchor == nullptr) continue;
         float x, y;
         bool absolute, visible;
-        ComputeOffset(group, x, y, absolute, &visible);
+        if (inShip) {
+            absolute = false;
+            ShipSightStep(layer, anchor, x, y, visible);
+        } else {
+            ComputeOffset(group, x, y, absolute, &visible);
+        }
         if (absolute) {
             // The game already projects some sights. Correct only the remaining
             // distance, preserving the relative layout of rings and indicators.
@@ -586,7 +626,9 @@ void InstallReticle(std::uint32_t nguiFindElementRva,
                     std::uint32_t gfxManagerPtrRva,
                     bool sweep,
                     std::uint32_t nguiRenderRva,
-                    std::uint32_t reticleRenderReturnRva) {
+                    std::uint32_t reticleRenderReturnRva,
+                    bool cleanCameraLayout) {
+    g_cleanCameraLayout = cleanCameraLayout;
     if (nguiRenderRva == 0 && (nguiFindElementRva == 0 || reticleLookupReturnRva == 0)) {
         HT_LOG("Reticle: this build pins no NGui element lookup, so the "
                "crosshair stays where the engine draws it. It marks the shot "

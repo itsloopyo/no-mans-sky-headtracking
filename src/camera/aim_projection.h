@@ -44,6 +44,23 @@ struct AimScreenOffset {
     float ndcY;  // -1 at the bottom, +1 at the top
 };
 
+// Where something the game placed on screen through the CLEAN camera belongs in
+// the frame the applied camera drew. `cleanNdcX` and `cleanNdcY` are where the
+// game put it, in the same -1..+1 terms as the result. Both views share one
+// field of view, and like the aim this moves a direction, not a point at a
+// known range.
+//
+// This is what a ship's sights need on a build that keeps the camera's own rows
+// clean: the game lays them out itself, off the steering, through the camera it
+// is handed, so each sits where it would in the un-turned view while the
+// cockpit round it is drawn turned.
+inline AimScreenOffset ReprojectCleanPointIntoTrackedView(const float* clean,
+                                                          const float* applied,
+                                                          float vFovDegrees,
+                                                          float aspect,
+                                                          float cleanNdcX,
+                                                          float cleanNdcY);
+
 // `clean` and `applied` are five rows of four floats in the engine's layout;
 // `vFovDegrees` is the vertical field of view the frame is being drawn with and
 // `aspect` its width divided by its height.
@@ -51,13 +68,32 @@ inline AimScreenOffset ProjectCleanAimIntoTrackedView(const float* clean,
                                                       const float* applied,
                                                       float vFovDegrees,
                                                       float aspect) {
+    // The middle of the clean view is the clean aim.
+    return ReprojectCleanPointIntoTrackedView(clean, applied, vFovDegrees, aspect, 0.0f, 0.0f);
+}
+
+inline AimScreenOffset ReprojectCleanPointIntoTrackedView(const float* clean,
+                                                          const float* applied,
+                                                          float vFovDegrees,
+                                                          float aspect,
+                                                          float cleanNdcX,
+                                                          float cleanNdcY) {
     AimScreenOffset out{ false, 0.0f, 0.0f };
     if (clean == nullptr || applied == nullptr) return out;
     if (!(vFovDegrees > 0.0f) || !(aspect > 0.0f)) return out;
 
-    // Row 2 is the BACKWARD vector, not the forward one - the same fact that
-    // makes the yaw negation and the unnegated lean z correct in camera_math.h.
-    const float aim[3] = { -clean[8], -clean[9], -clean[10] };
+    const float tanV = std::tan(0.5f * vFovDegrees * kDegToRad);
+    if (!(tanV > 0.0f)) return out;
+
+    // The direction through that point of the clean view: so far right, so far
+    // up, one forward. Row 2 is the BACKWARD vector, not the forward one - the
+    // same fact that makes the yaw negation and the unnegated lean z correct in
+    // camera_math.h.
+    const float cx = cleanNdcX * tanV * aspect;
+    const float cy = cleanNdcY * tanV;
+    const float aim[3] = { cx * clean[0] + cy * clean[4] - clean[8],
+                           cx * clean[1] + cy * clean[5] - clean[9],
+                           cx * clean[2] + cy * clean[6] - clean[10] };
 
     const float ax =  aim[0] * applied[0] + aim[1] * applied[1] + aim[2] * applied[2];
     const float ay =  aim[0] * applied[4] + aim[1] * applied[5] + aim[2] * applied[6];
@@ -69,9 +105,6 @@ inline AimScreenOffset ProjectCleanAimIntoTrackedView(const float* clean,
     // frame edge at any field of view NMS offers.
     constexpr float kMinForward = 0.1f;
     if (az < kMinForward) return out;
-
-    const float tanV = std::tan(0.5f * vFovDegrees * kDegToRad);
-    if (!(tanV > 0.0f)) return out;
 
     out.ndcX = (ax / az) / (tanV * aspect);
     out.ndcY = (ay / az) / tanV;

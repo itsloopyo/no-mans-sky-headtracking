@@ -42,6 +42,7 @@ add_library(NoMansSkyHeadTracking SHARED
     src/camera/frame_phase.cpp
     src/camera/commit_hook.cpp
     src/camera/scene_sample.cpp
+    src/camera/cull_view.cpp
     src/camera/weapon_probe.cpp
     src/camera/crosshair_probe.cpp
     src/camera/weapon_decouple.cpp
@@ -143,6 +144,18 @@ if(MSVC)
 endif()
 target_link_libraries(build_profile_test PRIVATE cameraunlock)
 add_test(NAME build_profile_test COMMAND build_profile_test)
+
+add_executable(build_resolver_test tests/build_resolver_test.cpp src/camera/build_resolver.cpp)
+set_target_properties(build_resolver_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/$<CONFIG>")
+target_include_directories(build_resolver_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/cameraunlock-core/cpp/include)
+if(MSVC)
+    target_compile_options(build_resolver_test PRIVATE /W4 /WX /EHsc)
+endif()
+target_link_libraries(build_resolver_test PRIVATE cameraunlock cameraunlock_hooks)
+add_test(NAME build_resolver_test COMMAND build_resolver_test)
 
 add_executable(commit_hook_test tests/commit_hook_test.cpp)
 set_target_properties(commit_hook_test PROPERTIES

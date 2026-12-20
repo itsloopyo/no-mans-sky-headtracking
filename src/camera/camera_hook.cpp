@@ -13,6 +13,7 @@
 #include "read_watch.h"
 #include "weapon_probe.h"
 #include "crosshair_probe.h"
+#include "cull_view.h"
 #include "reticle.h"
 #include "screen_projection.h"
 #include "caller_table.h"
@@ -1231,9 +1232,8 @@ void CameraHook::Install() {
             return;
         }
         HT_LOG("Head tracking is running on addresses RESOLVED from this EXE, "
-               "not pinned ones, so it has never been confirmed in a running "
-               "game on this build. The view should follow your head; aim "
-               "decoupling and reticle correction are off. If anything looks "
+               "not pinned ones. The Resolver lines above say what was found "
+               "and what each thing that was not found costs. If anything looks "
                "wrong, turn the mod off with End and report this log.");
     }
 
@@ -1326,8 +1326,7 @@ void CameraHook::Install() {
                g_trackedTransformCallers.size() != 0
                    ? " Culling is served the turned camera by name, so the "
                      "frustum follows your head."
-                   : " Culling reads the clean block too, so scenery can pop at "
-                     "the edges of a hard head turn.");
+                   : "");
     } else if (g_mirrorFloats == 0 && g_aimCopyCallers.size() == 0 &&
                g_aimTransformCallers.size() == 0) {
         HT_LOG("Aim decoupling is OFF on this build: the engine reads the camera "
@@ -1448,10 +1447,24 @@ void CameraHook::Install() {
                           profile->decoupleByRowBlock != 0 ||
                               profile->aimCopyCallers.size() != 0 ||
                               profile->aimTransformCallers.size() != 0);
+    if (profile->decoupleByRowBlock != 0 && profile->trackedTransformCallers.size() == 0) {
+        if (profile->cullTestRva == 0) {
+            HT_LOG("Culling: this build has no cull camera hook, so the scene is "
+                   "culled for the un-turned view and scenery can pop at the edges "
+                   "of a hard head turn.");
+        } else if (cfg.crosshairProbe) {
+            HT_LOG("Diag: crosshair probe armed, so the cull camera hook is not - "
+                   "they share a debug register.");
+        } else {
+            InstallCullView(profile->cullTestRva, profile->cullStateReg,
+                            profile->cullDrawnFromState, profile->cullOwnFromState);
+        }
+    }
     InstallScreenProjection(profile->worldToScreenRva);
     InstallReticle(profile->nguiFindElementRva, profile->reticleLookupReturnRva,
                    profile->gfxManagerPtrRva, cfg.reticleSweep,
-                   profile->nguiRenderRva, profile->reticleRenderReturnRva);
+                   profile->nguiRenderRva, profile->reticleRenderReturnRva,
+                   profile->decoupleByRowBlock != 0);
 
     g_sourceTarget = reinterpret_cast<void*>(mgr.vfuncs[activeSlot]);
     st = hm.CreateHook(g_sourceTarget, reinterpret_cast<void*>(&SourceDetour),
