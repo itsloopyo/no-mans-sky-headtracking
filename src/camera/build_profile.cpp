@@ -220,6 +220,72 @@ static const BuildProfile kSteamProfile_20260921 = {
     0x0067FBC6u,
 };
 
+// Steam Win64 build, TimeDateStamp 0x6ABB9CC5 (2026-09-30).
+//
+// An ordinary patch on the September layout: the vtable slots are still
+// 9 / 11 / 13, the field of view is still object+0xF0 and the render rows
+// object+0x50. What moved besides code is the globals block: the camera manager
+// went from globals+0x8F5A90 to +0x905B20, the menu page from +0x865418 to
+// +0x875498 and the player from +0x71C690 to +0x72C6F0, so none of those three
+// carries over as a number.
+//
+//   * cameraTransformRva, cameraCommitRva, cameraCommitThirdPersonRva,
+//     gfxManagerPtrRva, fovScaleRva, gameGlobalsPtrRva, appStateSlotRva and
+//     menuPageModeOffset - what the runtime resolver finds on this image, each
+//     the same address a masked signature of the 2026-09-21 site lands on.
+//   * weaponCameraRva - cGcCameraManager slot 13, the bare `lea rax,[rcx+0x130]`.
+//   * nguiFindElementRva / nguiRenderRva - masked signatures, each unique. The
+//     two functions did not move.
+//   * reticleLookupReturnRva - the one call to the lookup that loads the element
+//     name from [rsi+0xEC7D0] and the NGui object from [rsi+0xEC5B0].
+//   * reticleRenderReturnRva - the call to the render entry taking
+//     `lea rcx,[rsi+0x204C0]`, HUDCROSSHAIR.
+//   * aimCopyCallers - masked signature of the 2026-09-21 site, unique: slot 11
+//     through `call [rax+0x58]`, then the display-mode compare.
+//   * aimTransformCallers - 0x013F3234 is the only `mov rax,[rcx]; call
+//     [rax+0x48]` in the image followed by the `shufps 0xaa / 0x55` pair, and
+//     0x0146259C is the site that reaches the manager as globals+0x905B20 after
+//     the [rsi+0x2A8] lookup, instruction for instruction the 2026-09-21 one.
+//   * playerShipRva - the handle resolver's signature matches two functions;
+//     564 call sites against 36 settle it, as they did on 2026-09-21.
+//   * playerFromGlobals - the immediate that replaced 0x0071C690 at the same
+//     ~1100 sites.
+static const BuildProfile kSteamProfile_20260930 = {
+    "steam-win64-20260930",
+    { 0x6ABB9CC5u, 0x07619000u, 0x00000000u },
+    11,            // copyTransformVfunc
+    9,             // activeTransformVfunc
+    0x00691480u,   // cameraTransformRva
+    0x00655CB8u,   // cameraCommitRva
+    0x00000000u,   // accessorMirrorBytes
+    0x000000F0u,   // cameraFovFromTransform
+    0x00000050u,   // renderRowsFromTransform
+    0x00000000u,   // decoupleByRowBlock
+    BuildProfile::CommitCameraReg::None,  // commitCameraReg
+    0x00317590u,   // weaponCameraRva
+    0x00000000u,   // worldToScreenRva
+    0x06E89688u,   // gameGlobalsPtrRva
+    0x00000000u,   // netPlayerSlotsBegin
+    0x00000000u,   // netPlayerSlotsEnd
+    0x00000000u,   // netPlayerConnectedByte
+    0x00875498u,   // menuPageModeOffset
+    0x001CB2A0u,   // nguiFindElementRva
+    0x00994E1Eu,   // reticleLookupReturnRva
+    0x059206F0u,   // gfxManagerPtrRva
+    0x06E8B80Cu,   // fovScaleRva
+    0x00000000u,   // cameraGlobalRva
+    0x06E89660u,   // appStateSlotRva
+    {},            // trackedTransformCallers
+    {0x013F0515u}, // aim ray origin
+    {0x013F3234u, 0x0146259Cu}, // aim target and camera-relative movement input
+    0x001DA030u,
+    0x0099651Eu,
+    0x0072C6F0u,
+    0x01482400u,
+    0u,            // sceneSampleRva - none pinned on this build
+    0x006837C5u,   // cameraCommitThirdPersonRva
+};
+
 // Steam Win64 build, TimeDateStamp 0x6AAA83EE (2026-09-17).
 //
 // An ordinary patch on top of the September layout rather than another
@@ -511,6 +577,7 @@ static const BuildProfile kGdkProfile_20260909 = {
 
 // Newest-first (top entry is the diagnostic primary for mismatch wording).
 static const BuildProfile* const kKnownProfiles[] = {
+    &kSteamProfile_20260930,
     &kSteamProfile_20260921,
     &kGdkProfile_20260921,
     &kSteamProfile_20260917,
